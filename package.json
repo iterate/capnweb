@@ -1,5 +1,5 @@
 {
-  "name": "capnweb",
+  "name": "@iterate-com/capnweb",
   "version": "0.13.1",
   "description": "JavaScript/TypeScript-native RPC library with Promise Pipelining",
   "main": "dist/index.js",
@@ -67,12 +67,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/cloudflare/capnweb"
+    "url": "https://github.com/iterate/capnweb"
   },
   "bugs": {
-    "url": "https://github.com/cloudflare/capnweb/issues"
+    "url": "https://github.com/iterate/capnweb/issues"
   },
-  "homepage": "https://capnweb.com",
+  "homepage": "https://github.com/iterate/capnweb#readme",
   "pnpm": {
     "onlyBuiltDependencies": [
       "esbuild",
