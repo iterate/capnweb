@@ -6,6 +6,11 @@
 <!-- markdownlint-disable-next-line MD033 -->
 <h1 align="center">Cap'n Web: A JavaScript-native RPC system</h1>
 
+> **This is Iterate's fork**, published as
+> [`@iterate-com/capnweb`](https://www.npmjs.com/package/@iterate-com/capnweb). It adds WebSocket
+> upgrade Responses over RPC, portable `upgradeWebSocketResponse()` and `WebSocketPair` helpers,
+> and an `onCall` session hook. See [FORK.md](FORK.md).
+
 Cap'n Web is a spiritual sibling to [Cap'n Proto](https://capnproto.org) (and is created by the
 same author), but designed to play nice in the web stack. That means:
 

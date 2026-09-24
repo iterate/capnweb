@@ -1,5 +1,44 @@
 # capnweb
 
+## 0.13.0
+
+### Minor Changes
+
+- [#225](https://github.com/cloudflare/capnweb/pull/225) [`296d9c0`](https://github.com/iterate/capnweb/commit/296d9c0380c87eaad07440f8caf426cd93051548) Thanks [@dimitropoulos](https://github.com/dimitropoulos)! - Support serializing `RegExp` objects over RPC.
+
+- [#229](https://github.com/cloudflare/capnweb/pull/229) [`7666553`](https://github.com/iterate/capnweb/commit/766655329fe4fe2dada67c8b4e82e3a81e38b194) Thanks [@srikrsna](https://github.com/srikrsna)! - Support serializing `Set` objects over RPC.
+
+  A `Set` can contain stubs, but promises and `Blob`s are not allowed as direct elements. Sending a
+  `Set` containing either over a connection throws a `TypeError`.
+
+### Patch Changes
+
+- Rebuild the Iterate fork on upstream main at 07032e2 (after #288).
+
+- Tunneled and pumped WebSockets set `binaryType = "arraybuffer"` before `accept()`. On Workers, a socket accepted with the default `"blob"` sent each binary message as the text `"[object Blob]"`.
+
+- [#287](https://github.com/cloudflare/capnweb/pull/287) [`143d13d`](https://github.com/iterate/capnweb/commit/143d13d8eb3268b11303b590fbcd60bec6af2a2f) Thanks [@ndisidore](https://github.com/ndisidore)! - Fix `MessagePort` sessions leaking a byte view's entire backing buffer instead of only the view's bytes.
+
+- [#267](https://github.com/cloudflare/capnweb/pull/267) [`60551aa`](https://github.com/iterate/capnweb/commit/60551aac6e68344e7605d4a54d81ae409d21d2c8) Thanks [@Kanishkrawatt](https://github.com/Kanishkrawatt)! - Fix a whole-session abort when a settled `RpcPromise` (or a property of one) is passed back as an argument to a later call. Previously this re-sent an import id that had already been released.
+
+## 0.12.3
+
+### Patch Changes
+
+- [#9](https://github.com/iterate/capnweb/pull/9) [`fc68b9c`](https://github.com/iterate/capnweb/commit/fc68b9cf214ce8b0ab0ef8c3c4136934c27cad6c) Thanks [@jonastemplestein](https://github.com/jonastemplestein)! - Fix WebSocket tunnel lifecycle and `onCall` ownership.
+
+  - Tunneled sockets flush queued messages and their close before release, copy binary sends, and
+    deliver binary messages as exactly-sized `ArrayBuffer`s instead of `Uint8Array`s. A throwing
+    listener no longer fails the tunnel. Close codes such as 1001 and 1011 are preserved where the
+    runtime allows. A socket can no longer be sent in two separate calls. Tunnels no longer retain a
+    session callback after they close.
+  - `onCall` must call `invoke()` synchronously and exactly once, and return its result. Otherwise
+    the call rejects; previously a hook that awaited before invoking still ran the application.
+    Arguments are released when a hook rejects without invoking, and the result is released when a
+    hook fails after invoking.
+  - Stream flow control ignores zero-length round trips from coarse clocks, which could otherwise
+    block a writer forever.
+
 ## 0.12.0
 
 ### Minor Changes
