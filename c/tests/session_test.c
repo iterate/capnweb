@@ -350,20 +350,98 @@ static bool test_unsupported_stream_is_classified(void) {
   return true;
 }
 
-static bool test_unsupported_import_push_is_classified(void) {
-  static const char message[] =
-      "[\"push\",[\"import\",-1,[\"echo\"],[]]]";
+static bool test_unsupported_import_push_is_rejected_per_call(void) {
   struct fixture fixture;
 
   CHECK(fixture_init(&fixture, TOKEN_CAPACITY, CALL_CAPACITY) == CAPNWEB_OK);
-  CHECK(capnweb_session_receive(
-      &fixture.session, message, sizeof(message) - 1U) ==
-      CAPNWEB_E_UNSUPPORTED);
+  CHECK(receive(&fixture, "[\"push\",[\"import\",-1,[\"echo\"],[]]]"));
+  CHECK(capnweb_session_get_state(&fixture.session) == CAPNWEB_SESSION_OPEN);
+  CHECK(receive(&fixture, "[\"pull\",1]"));
   CHECK(fixture.captured_count == 1U);
-  CHECK(strstr(
-      fixture.captured[0], "CAPNWEB_E_UNSUPPORTED_IMPORT") != NULL);
-  CHECK(capnweb_session_get_terminal_status(&fixture.session) ==
-      CAPNWEB_E_UNSUPPORTED);
+  CHECK(strcmp(
+      fixture.captured[0],
+      "[\"reject\",1,[\"error\",\"Error\","
+      "\"CAPNWEB_E_UNSUPPORTED_IMPORT\"]]") == 0);
+  /* Subsequent valid RPCs continue on the same live session. */
+  CHECK(receive(&fixture, "[\"push\",[\"pipeline\",0,[\"echo\"],[]]]"));
+  CHECK(receive(&fixture, "[\"pull\",2]"));
+  CHECK(strcmp(fixture.captured[1], "[\"resolve\",2,1]") == 0);
+  CHECK(capnweb_session_get_state(&fixture.session) == CAPNWEB_SESSION_OPEN);
+  return true;
+}
+
+static bool test_unsupported_push_expression_is_rejected_per_call(void) {
+  struct fixture fixture;
+
+  CHECK(fixture_init(&fixture, TOKEN_CAPACITY, CALL_CAPACITY) == CAPNWEB_OK);
+  CHECK(receive(&fixture, "[\"push\",[\"remap\",0,[],[],[]]]"));
+  CHECK(receive(&fixture, "[\"push\",[\"date\",1700000000000]]"));
+  CHECK(receive(&fixture, "[\"push\",42]"));
+  CHECK(capnweb_session_get_state(&fixture.session) == CAPNWEB_SESSION_OPEN);
+  CHECK(receive(&fixture, "[\"pull\",1]"));
+  CHECK(strcmp(
+      fixture.captured[0],
+      "[\"reject\",1,[\"error\",\"Error\","
+      "\"CAPNWEB_E_UNSUPPORTED_EXPRESSION\"]]") == 0);
+  CHECK(receive(&fixture, "[\"pull\",2]"));
+  CHECK(strcmp(
+      fixture.captured[1],
+      "[\"reject\",2,[\"error\",\"Error\","
+      "\"CAPNWEB_E_UNSUPPORTED_EXPRESSION\"]]") == 0);
+  CHECK(receive(&fixture, "[\"pull\",3]"));
+  CHECK(strcmp(
+      fixture.captured[2],
+      "[\"reject\",3,[\"error\",\"Error\","
+      "\"CAPNWEB_E_UNSUPPORTED_EXPRESSION\"]]") == 0);
+  /* Subsequent valid RPCs continue on the same live session. */
+  CHECK(receive(&fixture, "[\"push\",[\"pipeline\",0,[\"echo\"],[]]]"));
+  CHECK(receive(&fixture, "[\"pull\",4]"));
+  CHECK(strcmp(fixture.captured[3], "[\"resolve\",4,1]") == 0);
+  CHECK(capnweb_session_get_state(&fixture.session) == CAPNWEB_SESSION_OPEN);
+  return true;
+}
+
+static bool test_export_limit_on_reply_is_rejected_per_call(void) {
+  struct fixture fixture;
+  struct capnweb_session_options options;
+
+  memset(&fixture, 0, sizeof(fixture));
+  fixture.fail_on_data_fragment = SIZE_MAX;
+  options = (struct capnweb_session_options){
+    {fixture_dispatch, &fixture, NULL},
+    capture_fragment,
+    &fixture,
+    fixture.pending_calls,
+    CALL_CAPACITY,
+    fixture.exports,
+    1U,
+    fixture.imports,
+    1U,
+    fixture.tokens,
+    TOKEN_CAPACITY,
+    fixture.output_buffer,
+    sizeof(fixture.output_buffer),
+  };
+  CHECK(capnweb_session_init(&fixture.session, &options) == CAPNWEB_OK);
+  /* Fill the single export slot. */
+  CHECK(receive(&fixture, "[\"push\",[\"pipeline\",0,[\"owned\"],[]]]"));
+  CHECK(receive(&fixture, "[\"pull\",1]"));
+  CHECK(strcmp(fixture.captured[0], "[\"resolve\",1,[\"export\",-1]]") == 0);
+  /* Second capability reply hits export limit: must reject per-call, dispose
+   * the unpublished capability, and keep the session open. */
+  CHECK(receive(&fixture, "[\"push\",[\"pipeline\",0,[\"owned\"],[]]]"));
+  CHECK(capnweb_session_get_state(&fixture.session) == CAPNWEB_SESSION_OPEN);
+  CHECK(fixture.dispose_count == 1U);
+  CHECK(receive(&fixture, "[\"pull\",2]"));
+  CHECK(strcmp(
+      fixture.captured[1],
+      "[\"reject\",2,[\"error\",\"Error\",\"CAPNWEB_E_EXPORT_LIMIT\"]]") == 0);
+  /* Subsequent scalar RPC succeeds on the same session. */
+  CHECK(receive(&fixture, "[\"push\",[\"pipeline\",0,[\"echo\"],[]]]"));
+  CHECK(receive(&fixture, "[\"pull\",3]"));
+  CHECK(strcmp(fixture.captured[2], "[\"resolve\",3,1]") == 0);
+  capnweb_session_close(&fixture.session);
+  CHECK(fixture.dispose_count == 2U);
   return true;
 }
 
@@ -786,7 +864,9 @@ int main(void) {
       !test_escaped_command_is_accepted() ||
       !test_numeric_path_is_delivered_to_the_application() ||
       !test_unsupported_stream_is_classified() ||
-      !test_unsupported_import_push_is_classified() ||
+      !test_unsupported_import_push_is_rejected_per_call() ||
+      !test_unsupported_push_expression_is_rejected_per_call() ||
+      !test_export_limit_on_reply_is_rejected_per_call() ||
       !test_unsupported_pipeline_target_is_rejected_per_call() ||
       !test_rejected_pipeline_target_propagates_original_error() ||
       !test_canceled_deferred_responder_is_classified() ||

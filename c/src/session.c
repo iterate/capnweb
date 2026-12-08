@@ -299,8 +299,10 @@ enum capnweb_status capnweb_session_adopt_reply(
   export_entry = export_capability(
       session, &pending->reply.value.capability, 1U, 0U);
   if (export_entry == NULL) {
-    return abort_with_status(
-        session, CAPNWEB_E_LIMIT, "CAPNWEB_E_EXPORT_LIMIT");
+    discard_unpublished_reply(&pending->reply);
+    (void)capnweb_reply_set_error(
+        &pending->reply, "Error", "CAPNWEB_E_EXPORT_LIMIT");
+    return CAPNWEB_OK;
   }
   pending->capability_export_id = export_entry->id;
   memset(
@@ -444,6 +446,18 @@ static bool reference_expression_is_well_formed(
        capnweb_value_get_type(&arguments) == CAPNWEB_JSON_ARRAY);
 }
 
+static enum capnweb_status reject_push_with_error(
+    struct capnweb_session *session,
+    const char *error_message) {
+  struct capnweb_pending_call *pending = allocate_pending(session);
+  if (pending == NULL) {
+    return abort_with_status(
+        session, CAPNWEB_E_LIMIT, "CAPNWEB_E_PENDING_CALL_LIMIT");
+  }
+  (void)capnweb_reply_set_error(&pending->reply, "Error", error_message);
+  return CAPNWEB_OK;
+}
+
 static enum capnweb_status handle_push(
     struct capnweb_session *session,
     const struct capnweb_value *message) {
@@ -462,23 +476,26 @@ static enum capnweb_status handle_push(
   struct capnweb_call call;
   enum capnweb_status dispatch_status;
 
-  if (!capnweb_value_array_at(message, 1U, &expression) ||
-      capnweb_value_get_type(&expression) != CAPNWEB_JSON_ARRAY) {
+  if (!capnweb_value_array_at(message, 1U, &expression)) {
     return reject_bad_message(session);
+  }
+  if (capnweb_value_get_type(&expression) != CAPNWEB_JSON_ARRAY) {
+    return reject_push_with_error(session, "CAPNWEB_E_UNSUPPORTED_EXPRESSION");
   }
   expression_size = capnweb_value_array_size(&expression);
   if (!capnweb_value_array_at(&expression, 0U, &expression_type)) {
-    return reject_bad_message(session);
+    return reject_push_with_error(session, "CAPNWEB_E_UNSUPPORTED_EXPRESSION");
   }
   if (capnweb_value_string_equals(&expression_type, "import")) {
     if (!reference_expression_is_well_formed(&expression)) {
       return reject_bad_message(session);
     }
-    return abort_with_status(
-        session, CAPNWEB_E_UNSUPPORTED, "CAPNWEB_E_UNSUPPORTED_IMPORT");
+    return reject_push_with_error(session, "CAPNWEB_E_UNSUPPORTED_IMPORT");
+  }
+  if (!capnweb_value_string_equals(&expression_type, "pipeline")) {
+    return reject_push_with_error(session, "CAPNWEB_E_UNSUPPORTED_EXPRESSION");
   }
   if ((expression_size != 3U && expression_size != 4U) ||
-      !capnweb_value_string_equals(&expression_type, "pipeline") ||
       !capnweb_value_array_at(&expression, 1U, &target) ||
       !capnweb_value_array_at(&expression, 2U, &path)) {
     return reject_bad_message(session);
